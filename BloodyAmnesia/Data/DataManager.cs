@@ -203,21 +203,24 @@ public sealed class DataManager
     [
         new EnemyDefinition
         {
-            Id = "feral_ghoul",
-            Name = "폭주한 구울 경비원",
-            MaxHp = 16,
-            AttackMin = 3,
-            AttackMax = 5,
-            Defense = 1,
+            Id = "guard_01",
+            Name = "타락한 영안실 경비",
+            MaxHp = 18,
+            AttackMin = 4,
+            AttackMax = 4,
+            Defense = 2,
             FeedDc = 11,
             AsciiArt =
             [
-                "                    .-------.                    ",
-                "                   /  x   x  \\                   ",
-                "                  |   =====   |                  ",
-                "                 /|___________|\\                 ",
-                "                / |   |   |   | \\                ",
-                "               *  |___|___|___|  *               "
+                "                    .-----------.                    ",
+                "                   /   _     _   \\                   ",
+                "                  |   (x)   (x)   |                  ",
+                "                  |      ^^^      |                  ",
+                "                   \\   [=====]   /                   ",
+                "                  __\\___________/__                  ",
+                "                 /  |   |   |   |  \\                 ",
+                "                |   |   | @ |   |   |                ",
+                "                |___|___|___|___|___|                "
             ]
         }
     ];
@@ -256,17 +259,38 @@ public sealed class DataManager
                         Text = "녹슨 철문을 힘으로 부순다",
                         CheckStat = "Strength",
                         Dc = 10,
-                        SuccessNextNodeId = "node_end",
-                        FailNextNodeId = "node_end"
+                        SuccessNextNodeId = "node_02",
+                        FailNextNodeId = "node_02"
                     },
                     new ScenarioChoice
                     {
                         Text = "벽에 적힌 피의 암호를 해독한다",
                         CheckStat = "Intellect",
                         Dc = 10,
-                        SuccessNextNodeId = "node_end",
-                        FailNextNodeId = "node_end"
+                        SuccessNextNodeId = "node_02",
+                        FailNextNodeId = "node_02"
                     }
+                ]
+            },
+            new ScenarioNode
+            {
+                NodeId = "node_02",
+                LocationTitle = "지하 영안실 - 중앙 복도",
+                NodeType = "Combat",
+                EnemyId = "guard_01",
+                WinNextNodeId = "node_end",
+                AsciiArt =
+                [
+                    "                    .-----------.                    ",
+                    "                   /   _     _   \\                   ",
+                    "                  |   (x)   (x)   |                  ",
+                    "                   \\   [=====]   /                   ",
+                    "                  __\\___________/__                  ",
+                    "                 /  |   |   |   |  \\                 "
+                ],
+                NarrationPages =
+                [
+                    "철문을 열고 나서자 충혈된 눈을 번뜩이는 영안실 경비원이 쇠파이프를 치켜든 채 앞길을 가로막았다!"
                 ]
             },
             new ScenarioNode
@@ -274,7 +298,7 @@ public sealed class DataManager
                 NodeId = "node_end",
                 LocationTitle = "어둠의 회랑 입구",
                 NodeType = "Ending",
-                EndingTitle = "3-B1 검증 시나리오 클리어",
+                EndingTitle = "3-B2 전투 & 시나리오 검증 클리어",
                 AsciiArt =
                 [
                     "                    /\\                    /\\                    ",
@@ -286,7 +310,7 @@ public sealed class DataManager
                 ],
                 NarrationPages =
                 [
-                    "철문을 넘어 차가운 밤공기가 흐르는 회랑으로 발을 내디뎠다. 3-B1 본편 루프 및 D20 판정 엔진 검증이 완료되었습니다."
+                    "쓰러진 경비원을 뒤로하고 차가운 밤공기가 흐르는 회랑으로 발을 내디뎠다. 3-B2 턴제 전투 및 전체 게임 루프 검증이 완료되었습니다."
                 ]
             }
         ]
