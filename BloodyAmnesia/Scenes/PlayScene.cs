@@ -1,0 +1,631 @@
+using System;
+using System.Collections.Generic;
+using BloodyAmnesia.Data;
+using BloodyAmnesia.Engine;
+using BloodyAmnesia.Models;
+
+namespace BloodyAmnesia.Scenes;
+
+public sealed class PlayScene
+{
+    private enum PlayPhase
+    {
+        Narration,
+        ChoiceSelect,
+        DiceRolling,
+        DiceResultPause,
+        CombatPlaceholder,
+        EndingScreen
+    }
+
+    private readonly DataManager _data;
+    private readonly JuiceSystem _juice;
+
+    private CharacterData? _character;
+    private ScenarioNode? _currentNode;
+    private PlayPhase _phase = PlayPhase.Narration;
+
+    private int _pageIndex;
+    private float _charTimer;
+    private int _visibleChars;
+
+    private List<ScenarioChoice> _availableChoices = new();
+    private int _choiceIndex;
+    private ScenarioChoice? _pendingChoice;
+
+    private int _diceBaseRoll;
+    private int _diceStatBonus;
+    private int _diceTargetDc;
+    private string _diceStatLabel = string.Empty;
+    private bool _diceSuccess;
+    private string _resultBanner = string.Empty;
+
+    public bool ReturnToTitle { get; private set; }
+
+    public PlayScene(DataManager data, JuiceSystem juice)
+    {
+        _data = data;
+        _juice = juice;
+    }
+
+    public void OnEnter(CharacterData character)
+    {
+        _character = character;
+        ReturnToTitle = false;
+        _resultBanner = string.Empty;
+
+        string targetNodeId = string.IsNullOrEmpty(character.CurrentNodeId)
+            ? _data.Scenario.StartNodeId
+            : character.CurrentNodeId;
+
+        EnterNode(targetNodeId);
+    }
+
+    private void EnterNode(string nodeId)
+    {
+        if (_character == null) return;
+
+        ScenarioNode? found = FindNode(nodeId);
+        if (found == null && _data.Scenario.Nodes.Count > 0)
+        {
+            found = _data.Scenario.Nodes[0];
+        }
+
+        _currentNode = found;
+        if (_currentNode == null)
+        {
+            ReturnToTitle = true;
+            return;
+        }
+
+        _character.CurrentNodeId = _currentNode.NodeId;
+        _data.SaveSlotsToDisk();
+
+        _pageIndex = 0;
+        _charTimer = 0f;
+        _visibleChars = 0;
+        _choiceIndex = 0;
+        _pendingChoice = null;
+        _resultBanner = string.Empty;
+
+        if (!string.IsNullOrEmpty(_currentNode.EnemyId) ||
+            string.Equals(_currentNode.NodeType, "Combat", StringComparison.OrdinalIgnoreCase))
+        {
+            _phase = PlayPhase.CombatPlaceholder;
+            _resultBanner = "전투 승리 처리 (3-B2 연결 예정) - [ENTER/SPACE] 계속";
+            _juice.AddTrauma(0.35f);
+            return;
+        }
+
+        if (_currentNode.NarrationPages.Count == 0)
+        {
+            TransitionAfterNarration();
+        }
+        else
+        {
+            _phase = PlayPhase.Narration;
+        }
+    }
+
+    private void TransitionAfterNarration()
+    {
+        if (_currentNode == null || _character == null) return;
+
+        if (string.Equals(_currentNode.NodeType, "Ending", StringComparison.OrdinalIgnoreCase))
+        {
+            _phase = PlayPhase.EndingScreen;
+            return;
+        }
+
+        _availableChoices.Clear();
+        for (int i = 0; i < _currentNode.Choices.Count; i++)
+        {
+            ScenarioChoice ch = _currentNode.Choices[i];
+            if (string.IsNullOrEmpty(ch.RequiredFlag) || _character.Flags.Contains(ch.RequiredFlag))
+            {
+                _availableChoices.Add(ch);
+            }
+        }
+
+        if (_availableChoices.Count == 0)
+        {
+            _phase = PlayPhase.EndingScreen;
+        }
+        else
+        {
+            _choiceIndex = 0;
+            _phase = PlayPhase.ChoiceSelect;
+        }
+    }
+
+    public void Update(InputState input, float dt)
+    {
+        if (_character == null || _currentNode == null)
+        {
+            ReturnToTitle = true;
+            return;
+        }
+
+        if (input.WasPressed(GameAction.Pause))
+        {
+            _data.SaveSlotsToDisk();
+            ReturnToTitle = true;
+            return;
+        }
+
+        switch (_phase)
+        {
+            case PlayPhase.Narration:
+                UpdateNarration(input, dt);
+                break;
+
+            case PlayPhase.ChoiceSelect:
+                UpdateChoiceSelect(input, dt);
+                break;
+
+            case PlayPhase.DiceRolling:
+                UpdateDiceRolling();
+                break;
+
+            case PlayPhase.DiceResultPause:
+                if (input.WasPressed(GameAction.Confirm) || input.WasPressed(GameAction.AnyKey))
+                {
+                    ApplyPendingChoiceOutcome();
+                }
+                break;
+
+            case PlayPhase.CombatPlaceholder:
+                if (input.WasPressed(GameAction.Confirm) || input.WasPressed(GameAction.AnyKey))
+                {
+                    string nextId = !string.IsNullOrEmpty(_currentNode.WinNextNodeId)
+                        ? _currentNode.WinNextNodeId
+                        : (_currentNode.Choices.Count > 0 ? _currentNode.Choices[0].SuccessNextNodeId : string.Empty);
+
+                    if (string.IsNullOrEmpty(nextId))
+                    {
+                        _phase = PlayPhase.EndingScreen;
+                    }
+                    else
+                    {
+                        EnterNode(nextId);
+                    }
+                }
+                break;
+
+            case PlayPhase.EndingScreen:
+                if (input.WasPressed(GameAction.Confirm) || input.WasPressed(GameAction.Cancel))
+                {
+                    _character.CurrentNodeId = _data.Scenario.StartNodeId;
+                    _character.CurrentHp = _character.MaxHp;
+                    _character.CurrentBlood = _character.MaxBlood;
+                    _character.Flags.Clear();
+                    _data.SaveSlotsToDisk();
+                    ReturnToTitle = true;
+                }
+                break;
+        }
+    }
+
+    private void UpdateNarration(InputState input, float dt)
+    {
+        if (_currentNode == null) return;
+
+        string currentText = _currentNode.NarrationPages[_pageIndex];
+        bool isComplete = _visibleChars >= currentText.Length;
+
+        if (!isComplete && !_juice.IsHitstopped)
+        {
+            float speed = Math.Max(10f, _data.Settings.TextSpeed);
+            _charTimer += dt * speed;
+            int step = (int)_charTimer;
+            if (step > 0)
+            {
+                _charTimer -= step;
+                _visibleChars = Math.Min(currentText.Length, _visibleChars + step);
+                isComplete = _visibleChars >= currentText.Length;
+            }
+        }
+
+        if (input.WasPressed(GameAction.Confirm) || input.WasPressed(GameAction.AnyKey))
+        {
+            if (!isComplete)
+            {
+                _visibleChars = currentText.Length;
+            }
+            else
+            {
+                if (_pageIndex + 1 < _currentNode.NarrationPages.Count)
+                {
+                    _pageIndex++;
+                    _visibleChars = 0;
+                    _charTimer = 0f;
+                }
+                else
+                {
+                    TransitionAfterNarration();
+                }
+            }
+        }
+    }
+
+    private void UpdateChoiceSelect(InputState input, float dt)
+    {
+        int count = _availableChoices.Count;
+        if (count == 0) return;
+
+        if (input.Repeat(GameAction.Up, 0.35f, 0.12f, dt))
+        {
+            _choiceIndex = (_choiceIndex + count - 1) % count;
+        }
+        else if (input.Repeat(GameAction.Down, 0.35f, 0.12f, dt))
+        {
+            _choiceIndex = (_choiceIndex + 1) % count;
+        }
+        else if (input.WasPressed(GameAction.Confirm))
+        {
+            ScenarioChoice chosen = _availableChoices[_choiceIndex];
+            _pendingChoice = chosen;
+
+            if (string.IsNullOrEmpty(chosen.CheckStat) || chosen.Dc <= 0)
+            {
+                _diceSuccess = true;
+                ApplyPendingChoiceOutcome();
+            }
+            else
+            {
+                _diceStatBonus = GetStatValue(chosen.CheckStat);
+                _diceStatLabel = GetStatKoreanName(chosen.CheckStat);
+                _diceTargetDc = chosen.Dc;
+
+                float duration = 0.5f / Math.Clamp(_data.Settings.DiceSpeed, 0.25f, 3.0f);
+                _diceBaseRoll = _juice.Dice.StartRoll(duration);
+                _juice.AddTrauma(0.25f);
+                _phase = PlayPhase.DiceRolling;
+            }
+        }
+    }
+
+    private void UpdateDiceRolling()
+    {
+        if (_juice.Dice.IsRolling)
+            return;
+
+        int total = _diceBaseRoll + _diceStatBonus;
+        if (_diceBaseRoll == 20)
+        {
+            _diceSuccess = true;
+            _juice.TriggerFlash(0.06f);
+            _juice.TriggerHitstop(0.06f);
+            _juice.AddTrauma(0.75f);
+            _juice.SpawnBurst(50f, 11f, 36, ConsoleColor.Yellow, ConsoleColor.Red);
+            _resultBanner = $"[대성공!] D20({_diceBaseRoll}) + {_diceStatLabel}({_diceStatBonus}) = {total} (DC {_diceTargetDc})";
+        }
+        else if (_diceBaseRoll == 1)
+        {
+            _diceSuccess = false;
+            _juice.AddTrauma(0.85f);
+            _juice.SpawnBurst(50f, 11f, 24, ConsoleColor.DarkRed, ConsoleColor.Magenta);
+            _resultBanner = $"[대실패!] D20({_diceBaseRoll}) + {_diceStatLabel}({_diceStatBonus}) = {total} (DC {_diceTargetDc})";
+        }
+        else if (total >= _diceTargetDc)
+        {
+            _diceSuccess = true;
+            _juice.AddTrauma(0.35f);
+            _juice.SpawnBurst(50f, 11f, 20, ConsoleColor.Green, ConsoleColor.White);
+            _resultBanner = $"[판정 성공] D20({_diceBaseRoll}) + {_diceStatLabel}({_diceStatBonus}) = {total} >= DC {_diceTargetDc}";
+        }
+        else
+        {
+            _diceSuccess = false;
+            _juice.AddTrauma(0.65f);
+            _resultBanner = $"[판정 실패] D20({_diceBaseRoll}) + {_diceStatLabel}({_diceStatBonus}) = {total} < DC {_diceTargetDc}";
+        }
+
+        _phase = PlayPhase.DiceResultPause;
+    }
+
+    private void ApplyPendingChoiceOutcome()
+    {
+        if (_character == null || _pendingChoice == null)
+            return;
+
+        ScenarioChoice ch = _pendingChoice;
+
+        if (_diceSuccess)
+        {
+            if (!string.IsNullOrEmpty(ch.GrantFlag) && !_character.Flags.Contains(ch.GrantFlag))
+            {
+                _character.Flags.Add(ch.GrantFlag);
+            }
+            _character.CurrentHp = Math.Clamp(_character.CurrentHp + ch.HpDelta, 0, _character.MaxHp);
+            _character.CurrentBlood = Math.Clamp(_character.CurrentBlood + ch.BloodDelta, 0, _character.MaxBlood);
+            _data.SaveSlotsToDisk();
+
+            if (_character.CurrentHp <= 0)
+            {
+                _phase = PlayPhase.EndingScreen;
+                return;
+            }
+
+            EnterNode(ch.SuccessNextNodeId);
+        }
+        else
+        {
+            string nextNode = !string.IsNullOrEmpty(ch.FailNextNodeId)
+                ? ch.FailNextNodeId
+                : ch.SuccessNextNodeId;
+
+            if (string.IsNullOrEmpty(ch.FailNextNodeId) && ch.HpDelta == 0)
+            {
+                _character.CurrentHp = Math.Max(0, _character.CurrentHp - 2);
+            }
+            else if (ch.HpDelta < 0)
+            {
+                _character.CurrentHp = Math.Max(0, _character.CurrentHp + ch.HpDelta);
+            }
+
+            _data.SaveSlotsToDisk();
+
+            if (_character.CurrentHp <= 0)
+            {
+                _phase = PlayPhase.EndingScreen;
+                return;
+            }
+
+            EnterNode(nextNode);
+        }
+    }
+
+    public void Render(Terminal term)
+    {
+        term.Clear(ConsoleColor.Gray, ConsoleColor.Black);
+        if (_character == null || _currentNode == null)
+            return;
+
+        int sx = _juice.ShakeX;
+        int sy = _juice.ShakeY;
+
+        RenderTopHud(term);
+        RenderCenterViewport(term, sx, sy);
+        RenderBottomWindow(term);
+    }
+
+    private void RenderTopHud(Terminal term)
+    {
+        if (_character == null || _currentNode == null) return;
+
+        term.DrawBoxAscii(0, 0, 100, 3, ConsoleColor.DarkRed, ConsoleColor.Black, false);
+
+        string hpGauge = BuildAsciiGauge(_character.CurrentHp, _character.MaxHp, 8, '|', '-');
+        string bloodGauge = BuildAsciiGauge(_character.CurrentBlood, _character.MaxBlood, 5, '|', '.');
+
+        int currentIndex = FindNodeOrderIndex(_currentNode.NodeId) + 1;
+        int totalNodes = Math.Max(1, _data.Scenario.Nodes.Count);
+
+        string leftHud = $" [{_character.Name} ({_character.ClanName})]  HP: [{hpGauge}] {_character.CurrentHp}/{_character.MaxHp}  BLOOD: [{bloodGauge}] {_character.CurrentBlood}/{_character.MaxBlood}";
+        string rightHud = $"진행: {currentIndex}/{totalNodes} [ESC:타이틀] ";
+
+        term.DrawText(1, 1, leftHud, ConsoleColor.White, ConsoleColor.Black, 74);
+        term.DrawText(99 - TextWidth.Of(rightHud), 1, rightHud, ConsoleColor.Yellow, ConsoleColor.Black, 25);
+    }
+
+    private void RenderCenterViewport(Terminal term, int sx, int sy)
+    {
+        if (_currentNode == null) return;
+
+        term.DrawBoxAscii(0, 3, 100, 17, ConsoleColor.DarkGray, ConsoleColor.Black, false);
+
+        string locHeader = $" [ {_currentNode.LocationTitle} ] ";
+        term.DrawText(3, 3, locHeader, ConsoleColor.Red, ConsoleColor.Black, 46);
+
+        if (_character != null)
+        {
+            string statTag = $" 근력:{_character.Strength}  민첩:{_character.Agility}  지능:{_character.Intellect} ";
+            term.DrawText(97 - TextWidth.Of(statTag), 3, statTag, ConsoleColor.DarkGray, ConsoleColor.Black, 40);
+        }
+
+        List<string> art = _currentNode.AsciiArt;
+        int startY = 4 + Math.Max(0, (15 - art.Count) / 2);
+        for (int i = 0; i < art.Count; i++)
+        {
+            int drawY = startY + i + sy;
+            if (drawY < 4 || drawY > 18)
+                continue;
+
+            string line = art[i];
+            int lineW = TextWidth.Of(line);
+            int drawX = Math.Max(2, (100 - lineW) / 2) + sx;
+            term.DrawText(drawX, drawY, line, ConsoleColor.Gray, ConsoleColor.Black, 96);
+        }
+
+        _juice.RenderParticles(term, 1, 4, 98, 15);
+
+        if (_phase == PlayPhase.DiceRolling || _phase == PlayPhase.DiceResultPause)
+        {
+            RenderDiceOverlay(term, sx, sy);
+        }
+    }
+
+    private void RenderDiceOverlay(Terminal term, int sx, int sy)
+    {
+        int boxW = 36;
+        int boxH = 13;
+        int bx = 32 + sx;
+        int by = 5 + sy;
+
+        ConsoleColor borderFg = _juice.Dice.IsRolling
+            ? ConsoleColor.Cyan
+            : (_diceSuccess ? ConsoleColor.Green : ConsoleColor.Red);
+
+        ConsoleColor numFg = _juice.Dice.IsRolling
+            ? ConsoleColor.Yellow
+            : (_diceBaseRoll == 20 ? ConsoleColor.Yellow : (_diceBaseRoll == 1 ? ConsoleColor.Red : ConsoleColor.White));
+
+        term.FillRect(bx, by, boxW, boxH, ' ', ConsoleColor.White, ConsoleColor.Black);
+        term.DrawBoxAscii(bx, by, boxW, boxH, borderFg, ConsoleColor.Black, true);
+
+        string title = $"[ {_diceStatLabel} 판정 - 목표 DC {_diceTargetDc} ]";
+        term.DrawText(bx + 2, by + 1, TextWidth.CenterVisual(title, boxW - 4), ConsoleColor.Yellow, ConsoleColor.Black, boxW - 4);
+
+        int shownRoll = _juice.Dice.DisplayValue;
+        string numStr = shownRoll.ToString("00");
+
+        string[] icosahedronLines =
+        [
+            "       .---.       ",
+            "     .' / \\ '.     ",
+            "    /  /   \\  \\    ",
+            $"   |==| {numStr}  |==|   ",
+            "    \\  \\   /  /    ",
+            "     '. \\ / .'     ",
+            "       '---'       "
+        ];
+
+        for (int i = 0; i < icosahedronLines.Length; i++)
+        {
+            ConsoleColor lineColor = (i == 3) ? numFg : borderFg;
+            term.DrawText(bx + 2, by + 3 + i, TextWidth.CenterVisual(icosahedronLines[i], boxW - 4), lineColor, ConsoleColor.Black, boxW - 4);
+        }
+
+        if (_juice.Dice.IsRolling)
+        {
+            term.DrawText(bx + 2, by + 11, TextWidth.CenterVisual("... D20 ROLLING ...", boxW - 4), ConsoleColor.Cyan, ConsoleColor.Black, boxW - 4);
+        }
+        else
+        {
+            string calcText = $"D20({shownRoll:00}) + {_diceStatBonus} = {shownRoll + _diceStatBonus} [{(_diceSuccess ? "SUCCESS" : "FAIL")}]";
+            term.DrawText(bx + 2, by + 11, TextWidth.CenterVisual(calcText, boxW - 4), borderFg, ConsoleColor.Black, boxW - 4);
+        }
+    }
+
+    private void RenderBottomWindow(Terminal term)
+    {
+        if (_currentNode == null || _character == null) return;
+
+        term.DrawBoxAscii(0, 20, 100, 12, ConsoleColor.DarkRed, ConsoleColor.Black, true);
+
+        if (_phase == PlayPhase.EndingScreen)
+        {
+            string endTitle = _character.CurrentHp <= 0
+                ? "[ BAD END : 어둠 속의 영면 ]"
+                : (string.IsNullOrEmpty(_currentNode.EndingTitle) ? "[ CHRONICLE COMPLETE ]" : $"[ {_currentNode.EndingTitle} ]");
+
+            term.DrawText(3, 22, TextWidth.CenterVisual(endTitle, 94), ConsoleColor.Yellow, ConsoleColor.Black, 94);
+
+            string summary = _character.CurrentHp <= 0
+                ? "육체의 한계를 넘은 고통 끝에 의식이 영원한 어둠 속으로 가라앉았습니다."
+                : (_currentNode.NarrationPages.Count > 0 ? _currentNode.NarrationPages[0] : "기억의 파편을 되찾고 밤의 장막 속으로 걸어 들어갑니다.");
+
+            List<string> endLines = TextWidth.WrapLines(summary, 92);
+            for (int i = 0; i < Math.Min(3, endLines.Count); i++)
+            {
+                term.DrawText(4, 24 + i, endLines[i], ConsoleColor.White, ConsoleColor.Black, 92);
+            }
+
+            term.DrawText(0, 27, "+" + new string('-', 98) + "+", ConsoleColor.DarkGray, ConsoleColor.Black, 100);
+            term.DrawText(3, 29, TextWidth.CenterVisual("[ENTER / SPACE] 기록 초기화 후 타이틀 화면으로 복귀", 94), ConsoleColor.Cyan, ConsoleColor.Black, 94);
+            return;
+        }
+
+        if (_phase == PlayPhase.CombatPlaceholder)
+        {
+            term.DrawText(3, 22, TextWidth.CenterVisual("[ 적 조우 이벤트 감지 ]", 94), ConsoleColor.Red, ConsoleColor.Black, 94);
+            term.DrawText(3, 24, TextWidth.CenterVisual(_resultBanner, 94), ConsoleColor.Yellow, ConsoleColor.Black, 94);
+            term.DrawText(0, 27, "+" + new string('-', 98) + "+", ConsoleColor.DarkGray, ConsoleColor.Black, 100);
+            term.DrawText(3, 29, TextWidth.CenterVisual("[ENTER / SPACE] 다음 노드로 진행", 94), ConsoleColor.White, ConsoleColor.Black, 94);
+            return;
+        }
+
+        string fullText = _currentNode.NarrationPages.Count > 0
+            ? _currentNode.NarrationPages[Math.Clamp(_pageIndex, 0, _currentNode.NarrationPages.Count - 1)]
+            : string.Empty;
+
+        string shownText = _phase == PlayPhase.Narration
+            ? fullText.Substring(0, Math.Min(_visibleChars, fullText.Length))
+            : fullText;
+
+        List<string> wrapped = TextWidth.WrapLines(shownText, 94);
+        for (int i = 0; i < Math.Min(5, wrapped.Count); i++)
+        {
+            term.DrawText(3, 21 + i, wrapped[i], ConsoleColor.White, ConsoleColor.Black, 94);
+        }
+
+        term.DrawText(0, 26, "+" + new string('-', 98) + "+", ConsoleColor.DarkGray, ConsoleColor.Black, 100);
+
+        if (_phase == PlayPhase.Narration)
+        {
+            bool complete = _visibleChars >= fullText.Length;
+            string hint = complete
+                ? $"[아무 키] 다음 진행 ({_pageIndex + 1}/{_currentNode.NarrationPages.Count}) >>>"
+                : "[아무 키] 문장 즉시 완성";
+            term.DrawText(3, 28, TextWidth.CenterVisual(hint, 94), complete ? ConsoleColor.Yellow : ConsoleColor.DarkGray, ConsoleColor.Black, 94);
+        }
+        else if (_phase == PlayPhase.ChoiceSelect)
+        {
+            for (int i = 0; i < Math.Min(4, _availableChoices.Count); i++)
+            {
+                ScenarioChoice ch = _availableChoices[i];
+                bool sel = i == _choiceIndex;
+                string dcTag = (!string.IsNullOrEmpty(ch.CheckStat) && ch.Dc > 0)
+                    ? $" [{GetStatKoreanName(ch.CheckStat)} DC {ch.Dc}]"
+                    : string.Empty;
+
+                string line = TextWidth.PadRightVisual($"{(sel ? " > " : "   ")}{i + 1}. {ch.Text}{dcTag}", 94);
+                term.DrawText(3, 27 + i, line, sel ? ConsoleColor.Yellow : ConsoleColor.Gray, sel ? ConsoleColor.DarkRed : ConsoleColor.Black, 94);
+            }
+        }
+        else if (_phase == PlayPhase.DiceRolling || _phase == PlayPhase.DiceResultPause)
+        {
+            string msg = _phase == PlayPhase.DiceRolling ? "운명의 D20 주사위가 구르고 있습니다..." : _resultBanner;
+            ConsoleColor msgColor = _phase == PlayPhase.DiceRolling ? ConsoleColor.Cyan : (_diceSuccess ? ConsoleColor.Green : ConsoleColor.Red);
+            term.DrawText(3, 28, TextWidth.CenterVisual(msg, 94), msgColor, ConsoleColor.Black, 94);
+        }
+    }
+
+    private ScenarioNode? FindNode(string nodeId)
+    {
+        for (int i = 0; i < _data.Scenario.Nodes.Count; i++)
+        {
+            if (string.Equals(_data.Scenario.Nodes[i].NodeId, nodeId, StringComparison.OrdinalIgnoreCase))
+                return _data.Scenario.Nodes[i];
+        }
+        return null;
+    }
+
+    private int FindNodeOrderIndex(string nodeId)
+    {
+        for (int i = 0; i < _data.Scenario.Nodes.Count; i++)
+        {
+            if (string.Equals(_data.Scenario.Nodes[i].NodeId, nodeId, StringComparison.OrdinalIgnoreCase))
+                return i;
+        }
+        return 0;
+    }
+
+    private int GetStatValue(string statName)
+    {
+        if (_character == null) return 0;
+        return statName.ToLowerInvariant() switch
+        {
+            "strength" or "str" => _character.Strength,
+            "agility" or "agi" => _character.Agility,
+            "intellect" or "int" => _character.Intellect,
+            _ => 0
+        };
+    }
+
+    private static string GetStatKoreanName(string statName) => statName.ToLowerInvariant() switch
+    {
+        "strength" or "str" => "근력",
+        "agility" or "agi" => "민첩",
+        "intellect" or "int" => "지능",
+        _ => statName
+    };
+
+    private static string BuildAsciiGauge(int current, int max, int width, char fillChar, char emptyChar)
+    {
+        if (max <= 0) return new string(emptyChar, width);
+        int filled = Math.Clamp((int)Math.Round((double)current / max * width), 0, width);
+        return new string(fillChar, filled) + new string(emptyChar, width - filled);
+    }
+}

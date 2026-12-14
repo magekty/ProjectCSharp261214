@@ -73,6 +73,16 @@ public sealed class DataManager
         return Clans.Count > 0 ? Clans[0] : null;
     }
 
+    public EnemyDefinition? FindEnemy(string enemyId)
+    {
+        for (int i = 0; i < Enemies.Count; i++)
+        {
+            if (string.Equals(Enemies[i].Id, enemyId, StringComparison.OrdinalIgnoreCase))
+                return Enemies[i];
+        }
+        return Enemies.Count > 0 ? Enemies[0] : null;
+    }
+
     private static CharacterData?[] EnsureThreeSlots(CharacterData?[]? loaded)
     {
         var result = new CharacterData?[3];
@@ -221,8 +231,50 @@ public sealed class DataManager
             new ScenarioNode
             {
                 NodeId = "node_01",
-                LocationTitle = "차가운 지하 성당",
+                LocationTitle = "지하 영안실 - 제3 냉동실",
                 NodeType = "Story",
+                AsciiArt =
+                [
+                    "         +----------------------------------------------+         ",
+                    "         |  [MORGUE - SECTOR 03]       .::.             |         ",
+                    "         |    +--------+             .::::::.           |         ",
+                    "         |    |  ====  |   /\\      '::::::::'          |         ",
+                    "         |    |  |  |  |  /  \\      |  @@  |           |         ",
+                    "         |    |  |[]|  | /____\\     |______|           |         ",
+                    "         |____|__|__|__|/______\\____|______|___________|         ",
+                    "        ==================================================        "
+                ],
+                NarrationPages =
+                [
+                    "차가운 스테인리스 해부대 위에서 눈을 떴다. 혀끝에 맴도는 짙은 철분의 비린내, 그리고 이름조차 희미한 기억의 공백.",
+                    "잠긴 철문 너머로 누군가의 거친 숨소리가 들려온다. 벽면에는 붉은 피로 휘갈겨 쓴 기괴한 문양이 남아 있다."
+                ],
+                Choices =
+                [
+                    new ScenarioChoice
+                    {
+                        Text = "녹슨 철문을 힘으로 부순다",
+                        CheckStat = "Strength",
+                        Dc = 10,
+                        SuccessNextNodeId = "node_end",
+                        FailNextNodeId = "node_end"
+                    },
+                    new ScenarioChoice
+                    {
+                        Text = "벽에 적힌 피의 암호를 해독한다",
+                        CheckStat = "Intellect",
+                        Dc = 10,
+                        SuccessNextNodeId = "node_end",
+                        FailNextNodeId = "node_end"
+                    }
+                ]
+            },
+            new ScenarioNode
+            {
+                NodeId = "node_end",
+                LocationTitle = "어둠의 회랑 입구",
+                NodeType = "Ending",
+                EndingTitle = "3-B1 검증 시나리오 클리어",
                 AsciiArt =
                 [
                     "                    /\\                    /\\                    ",
@@ -234,15 +286,7 @@ public sealed class DataManager
                 ],
                 NarrationPages =
                 [
-                    "차가운 대리석 바닥 위에서 눈을 떴다. 혀끝에 맴도는 짙은 철분의 비린내, 그리고 지워진 기억... (3-B단계에서 본편 시나리오가 이어집니다.)"
-                ],
-                Choices =
-                [
-                    new ScenarioChoice
-                    {
-                        Text = "일어나 주변을 살핀다.",
-                        SuccessNextNodeId = "node_01"
-                    }
+                    "철문을 넘어 차가운 밤공기가 흐르는 회랑으로 발을 내디뎠다. 3-B1 본편 루프 및 D20 판정 엔진 검증이 완료되었습니다."
                 ]
             }
         ]
