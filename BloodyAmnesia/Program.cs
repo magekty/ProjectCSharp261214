@@ -15,7 +15,7 @@ internal static class Program
     {
         Title,
         CharacterSelect,
-        PlayPlaceholder
+        Play
     }
 
     [DllImport("winmm.dll")]
@@ -46,9 +46,9 @@ internal static class Program
 
             var titleScene = new TitleScene(dataManager, juice);
             var charSelectScene = new CharacterSelectScene(dataManager, juice);
+            var playScene = new PlayScene(dataManager, juice);
 
             AppSceneState currentState = AppSceneState.Title;
-            CharacterData? activeCharacter = null;
             titleScene.OnEnter();
 
             const float FixedDt = 1f / 60f;
@@ -110,7 +110,7 @@ internal static class Program
                     }
                     else
                     {
-                        titleScene.Render(term: terminal);
+                        titleScene.Render(terminal);
                     }
                 }
                 else if (currentState == AppSceneState.CharacterSelect)
@@ -121,26 +121,28 @@ internal static class Program
                         currentState = AppSceneState.Title;
                         titleScene.OnEnter();
                     }
-                    else if (res == CharacterSelectResult.StartGame)
+                    else if (res == CharacterSelectResult.StartGame && charSelectScene.SelectedCharacter != null)
                     {
-                        activeCharacter = charSelectScene.SelectedCharacter;
-                        currentState = AppSceneState.PlayPlaceholder;
+                        CharacterData selected = charSelectScene.SelectedCharacter;
+                        currentState = AppSceneState.Play;
+                        playScene.OnEnter(selected);
                     }
                     else
                     {
                         charSelectScene.Render(terminal);
                     }
                 }
-                else if (currentState == AppSceneState.PlayPlaceholder)
+                else if (currentState == AppSceneState.Play)
                 {
-                    if (input.WasPressed(GameAction.Cancel))
+                    playScene.Update(input, FixedDt);
+                    if (playScene.ReturnToTitle)
                     {
                         currentState = AppSceneState.Title;
                         titleScene.OnEnter();
                     }
                     else
                     {
-                        RenderPlayPlaceholder(terminal, activeCharacter);
+                        playScene.Render(terminal);
                     }
                 }
 
@@ -159,18 +161,5 @@ internal static class Program
                 timeEndPeriod(1);
             }
         }
-    }
-
-    private static void RenderPlayPlaceholder(Terminal term, CharacterData? ch)
-    {
-        term.Clear(ConsoleColor.Gray, ConsoleColor.Black);
-        term.DrawBoxAscii(0, 0, 100, 32, ConsoleColor.DarkRed, ConsoleColor.Black, true);
-
-        string info = ch == null
-            ? "선택된 캐릭터 없음"
-            : $"슬롯 {ch.SlotIndex + 1} | {ch.Name} ({ch.ClanName}) | HP {ch.CurrentHp}/{ch.MaxHp} | 혈액 {ch.CurrentBlood}/{ch.MaxBlood} | 근력:{ch.Strength} 민첩:{ch.Agility} 지능:{ch.Intellect}";
-
-        term.DrawText(3, 12, TextWidth.CenterVisual(info, 94), ConsoleColor.White, ConsoleColor.Black, 94);
-        term.DrawText(3, 15, TextWidth.CenterVisual("3-B단계 본편 루프 연결 대기 중 (ESC로 타이틀 복귀)", 94), ConsoleColor.Yellow, ConsoleColor.Black, 94);
     }
 }
