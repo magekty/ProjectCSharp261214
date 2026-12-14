@@ -17,7 +17,9 @@ public sealed class DataManager
         PropertyNameCaseInsensitive = true
     };
 
-    private readonly string _dataDir;
+    public string MasterDataDir { get; }
+    public string UserSaveDir { get; }
+
     private readonly string _settingsPath;
     private readonly string _savesPath;
     private readonly string _clansPath;
@@ -33,14 +35,19 @@ public sealed class DataManager
     public DataManager(string? baseDirectory = null)
     {
         string root = baseDirectory ?? AppContext.BaseDirectory;
-        _dataDir = Path.Combine(root, "Data");
-        Directory.CreateDirectory(_dataDir);
+        MasterDataDir = Path.Combine(root, "Data");
+        UserSaveDir = Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "BloodyAmnesia");
 
-        _settingsPath = Path.Combine(_dataDir, "settings.json");
-        _savesPath = Path.Combine(_dataDir, "saves.json");
-        _clansPath = Path.Combine(_dataDir, "balance_clans.json");
-        _enemiesPath = Path.Combine(_dataDir, "balance_enemies.json");
-        _scenarioPath = Path.Combine(_dataDir, "scenario_bloody_amnesia.json");
+        Directory.CreateDirectory(MasterDataDir);
+        Directory.CreateDirectory(UserSaveDir);
+
+        _settingsPath = Path.Combine(UserSaveDir, "settings.json");
+        _savesPath = Path.Combine(UserSaveDir, "saves.json");
+        _clansPath = Path.Combine(MasterDataDir, "balance_clans.json");
+        _enemiesPath = Path.Combine(MasterDataDir, "balance_enemies.json");
+        _scenarioPath = Path.Combine(MasterDataDir, "scenario_bloody_amnesia.json");
     }
 
     public void InitializeAndLoadAll()
