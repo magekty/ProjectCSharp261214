@@ -12,7 +12,7 @@ public enum TitleNextAction
     ExitGame
 }
 
-public sealed class TitleScene
+public sealed class TitleScene : GameScene
 {
     private static readonly string[] TitleLogoAscii =
     [
@@ -24,22 +24,17 @@ public sealed class TitleScene
         " |____/|______\\____/ \\____/|_____/  |_|  /_/      \\_\\_|  |_|_| \\_|______|_____/|____|/_/    \\_\\"
     ];
 
-    private readonly DataManager _data;
-    private readonly JuiceSystem _juice;
-
     private bool _inSettings;
     private int _menuIndex;
     private int _settingIndex;
     private string _toastMessage = string.Empty;
     private float _toastTimer;
 
-    public TitleScene(DataManager data, JuiceSystem juice)
+    public TitleScene(DataManager data, JuiceSystem juice) : base(data, juice)
     {
-        _data = data;
-        _juice = juice;
     }
 
-    public void OnEnter()
+    public override void OnEnter()
     {
         _inSettings = false;
         _menuIndex = 0;
@@ -96,7 +91,7 @@ public sealed class TitleScene
 
     private void UpdateSettings(InputState input, float dt)
     {
-        GameSettings s = _data.Settings;
+        GameSettings s = Data.Settings;
 
         if (input.Repeat(GameAction.Up, 0.35f, 0.12f, dt))
         {
@@ -122,31 +117,31 @@ public sealed class TitleScene
             else if (_settingIndex == 1)
             {
                 s.ShakeIntensity = Math.Clamp((float)Math.Round(s.ShakeIntensity + dir * 0.1f, 1), 0.0f, 1.5f);
-                _juice.ShakeMultiplier = s.ShakeIntensity;
-                _juice.AddTrauma(0.35f);
+                Juice.ShakeMultiplier = s.ShakeIntensity;
+                Juice.AddTrauma(0.35f);
             }
             else if (_settingIndex == 2)
             {
                 s.DiceSpeed = Math.Clamp((float)Math.Round(s.DiceSpeed + dir * 0.1f, 1), 0.5f, 2.0f);
             }
 
-            _data.SaveSettings();
+            Data.SaveSettings();
             _toastMessage = "설정이 Data/settings.json 에 자동 저장되었습니다.";
             _toastTimer = 2.0f;
         }
 
         if (input.WasPressed(GameAction.Cancel) || (_settingIndex == 3 && input.WasPressed(GameAction.Confirm)))
         {
-            _data.SaveSettings();
+            Data.SaveSettings();
             _inSettings = false;
         }
     }
 
-    public void Render(Terminal term)
+    public override void Render(Terminal term)
     {
         term.Clear(ConsoleColor.Gray, ConsoleColor.Black);
-        int sx = _juice.ShakeX;
-        int sy = _juice.ShakeY;
+        int sx = Juice.ShakeX;
+        int sy = Juice.ShakeY;
 
         term.DrawBoxAscii(0, 0, 100, 32, ConsoleColor.DarkRed, ConsoleColor.Black, true);
 
@@ -213,7 +208,7 @@ public sealed class TitleScene
         int bx = 16 + sx;
         int by = 13 + sy;
 
-        GameSettings s = _data.Settings;
+        GameSettings s = Data.Settings;
         term.DrawBoxAscii(bx, by, boxW, boxH, ConsoleColor.Yellow, ConsoleColor.Black, false);
         term.DrawText(bx + 2, by + 1, TextWidth.CenterVisual("[ 환경 설정 - Data/settings.json 실시간 연동 ]", boxW - 4), ConsoleColor.Yellow, ConsoleColor.Black, boxW - 4);
 

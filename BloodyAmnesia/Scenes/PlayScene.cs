@@ -7,7 +7,7 @@ using BloodyAmnesia.Models;
 
 namespace BloodyAmnesia.Scenes;
 
-public sealed class PlayScene
+public sealed class PlayScene : GameScene
 {
     private enum PlayPhase
     {
@@ -28,9 +28,6 @@ public sealed class PlayScene
         ClanSkill = 1,
         BloodDrain = 2
     }
-
-    private readonly DataManager _data;
-    private readonly JuiceSystem _juice;
 
     private CharacterData? _character;
     private ScenarioNode? _currentNode;
@@ -62,10 +59,8 @@ public sealed class PlayScene
 
     public bool ReturnToTitle { get; private set; }
 
-    public PlayScene(DataManager data, JuiceSystem juice)
+    public PlayScene(DataManager data, JuiceSystem juice) : base(data, juice)
     {
-        _data = data;
-        _juice = juice;
     }
 
     public void OnEnter(CharacterData character)
@@ -76,7 +71,7 @@ public sealed class PlayScene
         _battle = null;
 
         string targetNodeId = string.IsNullOrEmpty(character.CurrentNodeId)
-            ? _data.Scenario.StartNodeId
+            ? Data.Scenario.StartNodeId
             : character.CurrentNodeId;
 
         EnterNode(targetNodeId);
@@ -86,10 +81,10 @@ public sealed class PlayScene
     {
         if (_character == null) return;
 
-        ScenarioNode? found = FindNode(nodeId);
-        if (found == null && _data.Scenario.Nodes.Count > 0)
+        ScenarioNode? found = Data.FindNode(nodeId);
+        if (found == null && Data.Scenario.Nodes.Count > 0)
         {
-            found = _data.Scenario.Nodes[0];
+            found = Data.Scenario.Nodes[0];
         }
 
         _currentNode = found;
@@ -100,7 +95,7 @@ public sealed class PlayScene
         }
 
         _character.CurrentNodeId = _currentNode.NodeId;
-        _data.SaveSlotsToDisk();
+        Data.SaveSlotsToDisk();
 
         _pageIndex = 0;
         _charTimer = 0f;
@@ -132,7 +127,7 @@ public sealed class PlayScene
     {
         if (_character == null) return;
 
-        ClanDefinition clan = _data.FindClan(_character.ClanId) ?? new ClanDefinition
+        ClanDefinition clan = Data.FindClan(_character.ClanId) ?? new ClanDefinition
         {
             Id = _character.ClanId,
             Name = _character.ClanName,
@@ -141,7 +136,7 @@ public sealed class PlayScene
             DamageMultiplier = 1.5f
         };
 
-        EnemyDefinition enemy = _data.FindEnemy(enemyId) ?? new EnemyDefinition
+        EnemyDefinition enemy = Data.FindEnemy(enemyId) ?? new EnemyDefinition
         {
             Id = "unknown_foe",
             Name = "어둠의 추격자",
@@ -159,7 +154,7 @@ public sealed class PlayScene
             ]
         };
 
-        _battle = new BattleSystem(_character, clan, enemy, _juice, _data.Settings);
+        _battle = new BattleSystem(_character, clan, enemy, Juice, Data.Settings);
         _combatCmdIndex = 0;
         _combatEndedAfterLog = false;
         SetCombatLog(_battle.LastLog);
@@ -214,7 +209,7 @@ public sealed class PlayScene
 
         if (input.WasPressed(GameAction.Pause))
         {
-            _data.SaveSlotsToDisk();
+            Data.SaveSlotsToDisk();
             ReturnToTitle = true;
             return;
         }
@@ -259,11 +254,11 @@ public sealed class PlayScene
             case PlayPhase.EndingScreen:
                 if (input.WasPressed(GameAction.Confirm) || input.WasPressed(GameAction.Cancel))
                 {
-                    _character.CurrentNodeId = _data.Scenario.StartNodeId;
+                    _character.CurrentNodeId = Data.Scenario.StartNodeId;
                     _character.CurrentHp = _character.MaxHp;
                     _character.CurrentBlood = _character.MaxBlood;
                     _character.Flags.Clear();
-                    _data.SaveSlotsToDisk();
+                    Data.SaveSlotsToDisk();
                     ReturnToTitle = true;
                 }
                 break;
@@ -277,9 +272,9 @@ public sealed class PlayScene
         string currentText = _currentNode.NarrationPages[_pageIndex];
         bool isComplete = _visibleChars >= currentText.Length;
 
-        if (!isComplete && !_juice.IsHitstopped)
+        if (!isComplete && !Juice.IsHitstopped)
         {
-            float speed = Math.Max(10f, _data.Settings.TextSpeed);
+            float speed = Math.Max(10f, Data.Settings.TextSpeed);
             _charTimer += dt * speed;
             int step = (int)_charTimer;
             if (step > 0)
@@ -341,9 +336,9 @@ public sealed class PlayScene
                 _diceStatLabel = GetStatKoreanName(chosen.CheckStat);
                 _diceTargetDc = chosen.Dc;
 
-                float duration = 0.5f / Math.Clamp(_data.Settings.DiceSpeed, 0.25f, 3.0f);
-                _diceBaseRoll = _juice.Dice.StartRoll(duration);
-                _juice.AddTrauma(0.25f * _data.Settings.ShakeIntensity);
+                float duration = 0.5f / Math.Clamp(Data.Settings.DiceSpeed, 0.25f, 3.0f);
+                _diceBaseRoll = Juice.Dice.StartRoll(duration);
+                Juice.AddTrauma(0.25f * Data.Settings.ShakeIntensity);
                 _phase = PlayPhase.DiceRolling;
             }
         }
@@ -351,37 +346,37 @@ public sealed class PlayScene
 
     private void UpdateDiceRolling()
     {
-        if (_juice.Dice.IsRolling)
+        if (Juice.Dice.IsRolling)
             return;
 
         int total = _diceBaseRoll + _diceStatBonus;
         if (_diceBaseRoll == 20)
         {
             _diceSuccess = true;
-            _juice.TriggerFlash(0.06f);
-            _juice.TriggerHitstop(0.06f);
-            _juice.AddTrauma(0.75f * _data.Settings.ShakeIntensity);
-            _juice.SpawnBurst(50f, 11f, 36, ConsoleColor.Yellow, ConsoleColor.Red);
+            Juice.TriggerFlash(0.06f);
+            Juice.TriggerHitstop(0.06f);
+            Juice.AddTrauma(0.75f * Data.Settings.ShakeIntensity);
+            Juice.SpawnBurst(50f, 11f, 36, ConsoleColor.Yellow, ConsoleColor.Red);
             _resultBanner = $"[대성공!] D20({_diceBaseRoll}) + {_diceStatLabel}({_diceStatBonus}) = {total} (DC {_diceTargetDc})";
         }
         else if (_diceBaseRoll == 1)
         {
             _diceSuccess = false;
-            _juice.AddTrauma(0.85f * _data.Settings.ShakeIntensity);
-            _juice.SpawnBurst(50f, 11f, 24, ConsoleColor.DarkRed, ConsoleColor.Magenta);
+            Juice.AddTrauma(0.85f * Data.Settings.ShakeIntensity);
+            Juice.SpawnBurst(50f, 11f, 24, ConsoleColor.DarkRed, ConsoleColor.Magenta);
             _resultBanner = $"[대실패!] D20({_diceBaseRoll}) + {_diceStatLabel}({_diceStatBonus}) = {total} (DC {_diceTargetDc})";
         }
         else if (total >= _diceTargetDc)
         {
             _diceSuccess = true;
-            _juice.AddTrauma(0.35f * _data.Settings.ShakeIntensity);
-            _juice.SpawnBurst(50f, 11f, 20, ConsoleColor.Green, ConsoleColor.White);
+            Juice.AddTrauma(0.35f * Data.Settings.ShakeIntensity);
+            Juice.SpawnBurst(50f, 11f, 20, ConsoleColor.Green, ConsoleColor.White);
             _resultBanner = $"[판정 성공] D20({_diceBaseRoll}) + {_diceStatLabel}({_diceStatBonus}) = {total} >= DC {_diceTargetDc}";
         }
         else
         {
             _diceSuccess = false;
-            _juice.AddTrauma(0.65f * _data.Settings.ShakeIntensity);
+            Juice.AddTrauma(0.65f * Data.Settings.ShakeIntensity);
             _resultBanner = $"[판정 실패] D20({_diceBaseRoll}) + {_diceStatLabel}({_diceStatBonus}) = {total} < DC {_diceTargetDc}";
         }
 
@@ -403,7 +398,7 @@ public sealed class PlayScene
             }
             _character.CurrentHp = Math.Clamp(_character.CurrentHp + ch.HpDelta, 0, _character.MaxHp);
             _character.CurrentBlood = Math.Clamp(_character.CurrentBlood + ch.BloodDelta, 0, _character.MaxBlood);
-            _data.SaveSlotsToDisk();
+            Data.SaveSlotsToDisk();
 
             if (_character.CurrentHp <= 0)
             {
@@ -428,7 +423,7 @@ public sealed class PlayScene
                 _character.CurrentHp = Math.Max(0, _character.CurrentHp + ch.HpDelta);
             }
 
-            _data.SaveSlotsToDisk();
+            Data.SaveSlotsToDisk();
 
             if (_character.CurrentHp <= 0)
             {
@@ -446,9 +441,9 @@ public sealed class PlayScene
             return;
 
         bool isComplete = _visibleChars >= _combatActiveLog.Length;
-        if (!isComplete && !_juice.IsHitstopped)
+        if (!isComplete && !Juice.IsHitstopped)
         {
-            float speed = Math.Max(10f, _data.Settings.TextSpeed);
+            float speed = Math.Max(10f, Data.Settings.TextSpeed);
             _charTimer += dt * speed;
             int step = (int)_charTimer;
             if (step > 0)
@@ -472,7 +467,7 @@ public sealed class PlayScene
                 if (!_combatEndedAfterLog)
                 {
                     _combatEndedAfterLog = true;
-                    _data.SaveSlotsToDisk();
+                    Data.SaveSlotsToDisk();
                     SetCombatLog($"[전투 승리!] {_battle.Enemy.Name}을(를) 쓰러뜨렸습니다! 진행 상황이 자동 저장되었습니다.");
                     return;
                 }
@@ -554,8 +549,8 @@ public sealed class PlayScene
                 return;
             }
 
-            float duration = 0.45f / Math.Clamp(_data.Settings.DiceSpeed, 0.25f, 3.0f);
-            _combatPlayerRoll = _juice.Dice.StartRoll(duration);
+            float duration = 0.45f / Math.Clamp(Data.Settings.DiceSpeed, 0.25f, 3.0f);
+            _combatPlayerRoll = Juice.Dice.StartRoll(duration);
             _combatDiceHeader = _pendingCombatAction == CombatActionType.BasicAttack
                 ? "기본 공격 명중 판정"
                 : $"{_battle.Clan.SkillName} 권능 판정";
@@ -565,7 +560,7 @@ public sealed class PlayScene
 
     private void UpdateCombatPlayerDiceRolling()
     {
-        if (_battle == null || _juice.Dice.IsRolling)
+        if (_battle == null || Juice.Dice.IsRolling)
             return;
 
         if (_pendingCombatAction == CombatActionType.BasicAttack)
@@ -592,15 +587,15 @@ public sealed class PlayScene
         if (_battle == null) return;
 
         _combatActiveLog = precedingPlayerLog;
-        float duration = 0.40f / Math.Clamp(_data.Settings.DiceSpeed, 0.25f, 3.0f);
-        _combatEnemyRoll = _juice.Dice.StartRoll(duration);
+        float duration = 0.40f / Math.Clamp(Data.Settings.DiceSpeed, 0.25f, 3.0f);
+        _combatEnemyRoll = Juice.Dice.StartRoll(duration);
         _combatDiceHeader = $"{_battle.Enemy.Name} 반격 판정";
         _phase = PlayPhase.CombatEnemyDiceRolling;
     }
 
     private void UpdateCombatEnemyDiceRolling()
     {
-        if (_battle == null || _juice.Dice.IsRolling)
+        if (_battle == null || Juice.Dice.IsRolling)
             return;
 
         string prevPlayerLog = _combatActiveLog;
@@ -610,14 +605,14 @@ public sealed class PlayScene
         SetCombatLog($"{prevPlayerLog} / {enemyLog}");
     }
 
-    public void Render(Terminal term)
+    public override void Render(Terminal term)
     {
         term.Clear(ConsoleColor.Gray, ConsoleColor.Black);
         if (_character == null || _currentNode == null)
             return;
 
-        int sx = _juice.ShakeX;
-        int sy = _juice.ShakeY;
+        int sx = Juice.ShakeX;
+        int sy = Juice.ShakeY;
 
         RenderTopHud(term);
         RenderCenterViewport(term, sx, sy);
@@ -633,11 +628,11 @@ public sealed class PlayScene
         string hpGauge = BuildAsciiGauge(_character.CurrentHp, _character.MaxHp, 8, '|', '-');
         string bloodGauge = BuildAsciiGauge(_character.CurrentBlood, _character.MaxBlood, 5, '|', '.');
 
-        int currentIndex = FindNodeOrderIndex(_currentNode.NodeId) + 1;
-        int totalNodes = Math.Max(1, _data.Scenario.Nodes.Count);
+        int currentStep = Data.GetNodeDepth(_currentNode.NodeId) + 1;
+        int maxSteps = Math.Max(currentStep, Data.MaxStoryDepth + 1);
 
         string leftHud = $" [{_character.Name} ({_character.ClanName})]  HP: [{hpGauge}] {_character.CurrentHp}/{_character.MaxHp}  BLOOD: [{bloodGauge}] {_character.CurrentBlood}/{_character.MaxBlood}";
-        string rightHud = $"진행: {currentIndex}/{totalNodes} [ESC:타이틀] ";
+        string rightHud = $"진행: {currentStep}/{maxSteps} [ESC:타이틀] ";
 
         term.DrawText(1, 1, leftHud, ConsoleColor.White, ConsoleColor.Black, 74);
         term.DrawText(99 - TextWidth.Of(rightHud), 1, rightHud, ConsoleColor.Yellow, ConsoleColor.Black, 25);
@@ -700,7 +695,7 @@ public sealed class PlayScene
             }
         }
 
-        _juice.RenderParticles(term, 1, 4, 98, 15);
+        Juice.RenderParticles(term, 1, 4, 98, 15);
 
         if (_phase == PlayPhase.DiceRolling || _phase == PlayPhase.DiceResultPause)
         {
@@ -719,12 +714,12 @@ public sealed class PlayScene
         int bx = 32 + sx;
         int by = 5 + sy;
 
-        ConsoleColor borderFg = _juice.Dice.IsRolling
+        ConsoleColor borderFg = Juice.Dice.IsRolling
             ? ConsoleColor.Cyan
             : (isEventCheck ? (_diceSuccess ? ConsoleColor.Green : ConsoleColor.Red) : ConsoleColor.Yellow);
 
-        int shownRoll = _juice.Dice.DisplayValue;
-        ConsoleColor numFg = _juice.Dice.IsRolling
+        int shownRoll = Juice.Dice.DisplayValue;
+        ConsoleColor numFg = Juice.Dice.IsRolling
             ? ConsoleColor.Yellow
             : (shownRoll == 20 ? ConsoleColor.Yellow : (shownRoll == 1 ? ConsoleColor.Red : ConsoleColor.White));
 
@@ -751,7 +746,7 @@ public sealed class PlayScene
             term.DrawText(bx + 2, by + 3 + i, TextWidth.CenterVisual(icosahedronLines[i], boxW - 4), lineColor, ConsoleColor.Black, boxW - 4);
         }
 
-        if (_juice.Dice.IsRolling)
+        if (Juice.Dice.IsRolling)
         {
             term.DrawText(bx + 2, by + 11, TextWidth.CenterVisual("... D20 ROLLING ...", boxW - 4), ConsoleColor.Cyan, ConsoleColor.Black, boxW - 4);
         }
@@ -896,26 +891,6 @@ public sealed class PlayScene
             string rollingMsg = $"{_combatDiceHeader} - 주사위가 구르고 있습니다...";
             term.DrawText(3, 28, TextWidth.CenterVisual(rollingMsg, 94), ConsoleColor.Cyan, ConsoleColor.Black, 94);
         }
-    }
-
-    private ScenarioNode? FindNode(string nodeId)
-    {
-        for (int i = 0; i < _data.Scenario.Nodes.Count; i++)
-        {
-            if (string.Equals(_data.Scenario.Nodes[i].NodeId, nodeId, StringComparison.OrdinalIgnoreCase))
-                return _data.Scenario.Nodes[i];
-        }
-        return null;
-    }
-
-    private int FindNodeOrderIndex(string nodeId)
-    {
-        for (int i = 0; i < _data.Scenario.Nodes.Count; i++)
-        {
-            if (string.Equals(_data.Scenario.Nodes[i].NodeId, nodeId, StringComparison.OrdinalIgnoreCase))
-                return i;
-        }
-        return 0;
     }
 
     private int GetStatValue(string statName)

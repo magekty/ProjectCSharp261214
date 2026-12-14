@@ -26,11 +26,15 @@ public sealed class DataManager
     private readonly string _enemiesPath;
     private readonly string _scenarioPath;
 
+    private readonly Dictionary<string, ScenarioNode> _nodeMap = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, int> _nodeDepthMap = new(StringComparer.OrdinalIgnoreCase);
+
     public GameSettings Settings { get; private set; } = new();
     public CharacterData?[] SaveSlots { get; private set; } = new CharacterData?[3];
     public List<ClanDefinition> Clans { get; private set; } = new();
     public List<EnemyDefinition> Enemies { get; private set; } = new();
     public ScenarioRoot Scenario { get; private set; } = new();
+    public int MaxStoryDepth { get; private set; }
 
     public DataManager(string? baseDirectory = null)
     {
@@ -57,6 +61,85 @@ public sealed class DataManager
         Clans = LoadOrCreate(_clansPath, CreateDefaultClans);
         Enemies = LoadOrCreate(_enemiesPath, CreateDefaultEnemies);
         Scenario = LoadOrCreate(_scenarioPath, CreateDefaultScenario);
+        BuildScenarioGraphIndex();
+    }
+
+    private void BuildScenarioGraphIndex()
+    {
+        _nodeMap.Clear();
+        _nodeDepthMap.Clear();
+        MaxStoryDepth = 0;
+
+        for (int i = 0; i < Scenario.Nodes.Count; i++)
+        {
+            ScenarioNode node = Scenario.Nodes[i];
+            if (!string.IsNullOrEmpty(node.NodeId))
+            {
+                _nodeMap[node.NodeId] = node;
+            }
+        }
+
+        if (string.IsNullOrEmpty(Scenario.StartNodeId) || !_nodeMap.ContainsKey(Scenario.StartNodeId))
+            return;
+
+        // BFS(너비 우선 탐색)로 시작 노드부터 각 노드까지의 최단 단계 깊이 계산
+        var queue = new Queue<string>();
+        _nodeDepthMap[Scenario.StartNodeId] = 0;
+        queue.Enqueue(Scenario.StartNodeId);
+
+        while (queue.Count > 0)
+        {
+            string currentId = queue.Dequeue();
+            int currentDepth = _nodeDepthMap[currentId];
+            if (currentDepth > MaxStoryDepth)
+            {
+                MaxStoryDepth = currentDepth;
+            }
+
+            if (!_nodeMap.TryGetValue(currentId, out ScenarioNode? node))
+                continue;
+
+            if (!string.IsNullOrEmpty(node.WinNextNodeId))
+            {
+                TryEnqueueNeighbor(node.WinNextNodeId, currentDepth + 1, queue);
+            }
+
+            for (int i = 0; i < node.Choices.Count; i++)
+            {
+                ScenarioChoice choice = node.Choices[i];
+                if (!string.IsNullOrEmpty(choice.SuccessNextNodeId))
+                {
+                    TryEnqueueNeighbor(choice.SuccessNextNodeId, currentDepth + 1, queue);
+                }
+                if (!string.IsNullOrEmpty(choice.FailNextNodeId))
+                {
+                    TryEnqueueNeighbor(choice.FailNextNodeId, currentDepth + 1, queue);
+                }
+            }
+        }
+    }
+
+    private void TryEnqueueNeighbor(string nextNodeId, int nextDepth, Queue<string> queue)
+    {
+        if (_nodeMap.ContainsKey(nextNodeId) && !_nodeDepthMap.ContainsKey(nextNodeId))
+        {
+            _nodeDepthMap[nextNodeId] = nextDepth;
+            queue.Enqueue(nextNodeId);
+        }
+    }
+
+    public ScenarioNode? FindNode(string nodeId)
+    {
+        if (string.IsNullOrEmpty(nodeId))
+            return null;
+        return _nodeMap.TryGetValue(nodeId, out ScenarioNode? node) ? node : null;
+    }
+
+    public int GetNodeDepth(string nodeId)
+    {
+        if (string.IsNullOrEmpty(nodeId))
+            return 0;
+        return _nodeDepthMap.TryGetValue(nodeId, out int depth) ? depth : 0;
     }
 
     public void SaveSettings()

@@ -14,7 +14,7 @@ public enum CharacterSelectResult
     StartGame
 }
 
-public sealed class CharacterSelectScene
+public sealed class CharacterSelectScene : GameScene
 {
     private enum SubState
     {
@@ -25,9 +25,6 @@ public sealed class CharacterSelectScene
         CreateClan,
         CreateStats
     }
-
-    private readonly DataManager _data;
-    private readonly JuiceSystem _juice;
 
     private SubState _state = SubState.SlotList;
     private int _slotIndex;
@@ -44,19 +41,22 @@ public sealed class CharacterSelectScene
 
     public CharacterData? SelectedCharacter { get; private set; }
 
-    public CharacterSelectScene(DataManager data, JuiceSystem juice)
+    public CharacterSelectScene(DataManager data, JuiceSystem juice) : base(data, juice)
     {
-        _data = data;
-        _juice = juice;
     }
 
-    public void OnEnter(InputState input)
+    public override void OnEnter()
     {
         _state = SubState.SlotList;
         _slotIndex = 0;
         _actionPopupIndex = 0;
         _warningMsg = string.Empty;
         SelectedCharacter = null;
+    }
+
+    public void OnEnter(InputState input)
+    {
+        OnEnter();
         input.TextCaptureMode = false;
     }
 
@@ -105,7 +105,7 @@ public sealed class CharacterSelectScene
         }
         else if (input.WasPressed(GameAction.Confirm))
         {
-            CharacterData? slot = _data.SaveSlots[_slotIndex];
+            CharacterData? slot = Data.SaveSlots[_slotIndex];
             if (slot == null)
             {
                 StartNewCharacterFlow(input);
@@ -134,7 +134,7 @@ public sealed class CharacterSelectScene
         {
             if (_actionPopupIndex == 0)
             {
-                SelectedCharacter = _data.SaveSlots[_slotIndex];
+                SelectedCharacter = Data.SaveSlots[_slotIndex];
                 return CharacterSelectResult.StartGame;
             }
             else
@@ -154,9 +154,9 @@ public sealed class CharacterSelectScene
     {
         if (input.WasPressed(GameAction.Confirm))
         {
-            _data.SaveSlots[_slotIndex] = null;
-            _data.SaveSlotsToDisk();
-            _juice.AddTrauma(0.4f);
+            Data.SaveSlots[_slotIndex] = null;
+            Data.SaveSlotsToDisk();
+            Juice.AddTrauma(0.4f);
             _warningMsg = $"슬롯 {_slotIndex + 1}번 데이터가 삭제되었습니다.";
             _state = SubState.SlotList;
         }
@@ -185,7 +185,7 @@ public sealed class CharacterSelectScene
         for (int i = 0; i < typed.Length; i++)
         {
             char c = typed[i];
-            if (c == '')
+            if (c == '\b')
             {
                 if (_nameBuilder.Length > 0)
                 {
@@ -224,7 +224,7 @@ public sealed class CharacterSelectScene
 
     private void UpdateCreateClan(InputState input, float dt)
     {
-        int count = _data.Clans.Count;
+        int count = Data.Clans.Count;
         if (count == 0) return;
 
         if (input.Repeat(GameAction.Up, 0.35f, 0.12f, dt))
@@ -292,7 +292,7 @@ public sealed class CharacterSelectScene
                 return;
             }
 
-            ClanDefinition clan = _data.Clans[_selectedClanIndex];
+            ClanDefinition clan = Data.Clans[_selectedClanIndex];
             var created = new CharacterData
             {
                 SlotIndex = _slotIndex,
@@ -306,13 +306,13 @@ public sealed class CharacterSelectScene
                 Strength = clan.BaseStr + _bonusStr,
                 Agility = clan.BaseAgi + _bonusAgi,
                 Intellect = clan.BaseInt + _bonusInt,
-                CurrentNodeId = _data.Scenario.StartNodeId,
+                CurrentNodeId = Data.Scenario.StartNodeId,
                 Flags = new List<string>()
             };
 
-            _data.SaveSlots[_slotIndex] = created;
-            _data.SaveSlotsToDisk();
-            _juice.AddTrauma(0.3f);
+            Data.SaveSlots[_slotIndex] = created;
+            Data.SaveSlotsToDisk();
+            Juice.AddTrauma(0.3f);
             _warningMsg = $"[{created.Name}] 캐릭터가 슬롯 {_slotIndex + 1}에 저장되었습니다.";
             _state = SubState.SlotList;
         }
@@ -322,7 +322,7 @@ public sealed class CharacterSelectScene
         }
     }
 
-    public void Render(Terminal term)
+    public override void Render(Terminal term)
     {
         term.Clear(ConsoleColor.Gray, ConsoleColor.Black);
         term.DrawBoxAscii(0, 0, 100, 32, ConsoleColor.DarkRed, ConsoleColor.Black, true);
@@ -362,7 +362,7 @@ public sealed class CharacterSelectScene
             string header = TextWidth.CenterVisual($"[ SLOT 0{i + 1} ]", cardW - 4);
             term.DrawText(cx + 2, cy + 1, header, selected ? ConsoleColor.Yellow : ConsoleColor.Gray, ConsoleColor.Black, cardW - 4);
 
-            CharacterData? ch = _data.SaveSlots[i];
+            CharacterData? ch = Data.SaveSlots[i];
             if (ch == null)
             {
                 term.DrawText(cx + 2, cy + 7, TextWidth.CenterVisual("+------------------+", cardW - 4), ConsoleColor.DarkGray, ConsoleColor.Black, cardW - 4);
@@ -440,11 +440,11 @@ public sealed class CharacterSelectScene
         // 2. 클랜 선택 영역
         bool isClanStep = _state == SubState.CreateClan;
         term.DrawText(4, 9, "2. 혈족(클랜) 선택:", isClanStep ? ConsoleColor.Yellow : ConsoleColor.Gray, ConsoleColor.Black, 42);
-        for (int i = 0; i < _data.Clans.Count; i++)
+        for (int i = 0; i < Data.Clans.Count; i++)
         {
             bool sel = i == _selectedClanIndex;
             string prefix = sel ? " > " : "   ";
-            string text = TextWidth.PadRightVisual(prefix + _data.Clans[i].Name, 40);
+            string text = TextWidth.PadRightVisual(prefix + Data.Clans[i].Name, 40);
             ConsoleColor fg = sel ? ConsoleColor.Yellow : ConsoleColor.Gray;
             ConsoleColor bg = (sel && isClanStep) ? ConsoleColor.DarkRed : ConsoleColor.Black;
             term.DrawText(4, 10 + i, text, fg, bg, 40);
@@ -452,7 +452,7 @@ public sealed class CharacterSelectScene
 
         // 3. 스탯 배분 영역
         bool isStatStep = _state == SubState.CreateStats;
-        ClanDefinition clan = _data.Clans[_selectedClanIndex];
+        ClanDefinition clan = Data.Clans[_selectedClanIndex];
         int rem = 3 - (_bonusStr + _bonusAgi + _bonusInt);
 
         term.DrawText(4, 15, $"3. 능력치 배분 (잔여 포인트: {rem} pt):", isStatStep ? ConsoleColor.Yellow : ConsoleColor.Gray, ConsoleColor.Black, 42);

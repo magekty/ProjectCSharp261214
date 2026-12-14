@@ -7,13 +7,15 @@ namespace BloodyAmnesia.Battle;
 
 public sealed class BattleSystem
 {
+    private const int MaxLogCapacity = 24;
+
     private readonly CharacterData _player;
     private readonly ClanDefinition _clan;
     private readonly EnemyDefinition _enemy;
     private readonly JuiceSystem _juice;
     private readonly GameSettings _settings;
     private readonly Random _rng = new();
-    private readonly List<string> _logs = new();
+    private readonly Queue<string> _logs = new(MaxLogCapacity);
 
     public CharacterData Player => _player;
     public ClanDefinition Clan => _clan;
@@ -24,8 +26,8 @@ public sealed class BattleSystem
     public int EnemyStunnedTurns { get; private set; }
     public int EnemyBlindTurns { get; private set; }
 
-    public IReadOnlyList<string> Logs => _logs;
-    public string LastLog => _logs.Count > 0 ? _logs[_logs.Count - 1] : string.Empty;
+    public IReadOnlyCollection<string> Logs => _logs;
+    public string LastLog { get; private set; } = string.Empty;
 
     public bool IsVictory => EnemyCurrentHp <= 0;
     public bool IsDefeat => _player.CurrentHp <= 0;
@@ -264,10 +266,11 @@ public sealed class BattleSystem
 
     private void AddLog(string message)
     {
-        _logs.Add(message);
-        if (_logs.Count > 24)
+        if (_logs.Count >= MaxLogCapacity)
         {
-            _logs.RemoveAt(0);
+            _logs.Dequeue();
         }
+        _logs.Enqueue(message);
+        LastLog = message;
     }
 }

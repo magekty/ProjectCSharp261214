@@ -49,7 +49,8 @@ internal static class Program
             var playScene = new PlayScene(dataManager, juice);
 
             AppSceneState currentState = AppSceneState.Title;
-            titleScene.OnEnter();
+            GameScene activeScene = titleScene;
+            activeScene.OnEnter();
 
             const float FixedDt = 1f / 60f;
             long freq = Stopwatch.Frequency;
@@ -106,11 +107,8 @@ internal static class Program
                     if (action == TitleNextAction.GoToCharacterSelect)
                     {
                         currentState = AppSceneState.CharacterSelect;
+                        activeScene = charSelectScene;
                         charSelectScene.OnEnter(input);
-                    }
-                    else
-                    {
-                        titleScene.Render(terminal);
                     }
                 }
                 else if (currentState == AppSceneState.CharacterSelect)
@@ -119,17 +117,15 @@ internal static class Program
                     if (res == CharacterSelectResult.BackToTitle)
                     {
                         currentState = AppSceneState.Title;
-                        titleScene.OnEnter();
+                        activeScene = titleScene;
+                        activeScene.OnEnter();
                     }
                     else if (res == CharacterSelectResult.StartGame && charSelectScene.SelectedCharacter != null)
                     {
                         CharacterData selected = charSelectScene.SelectedCharacter;
                         currentState = AppSceneState.Play;
+                        activeScene = playScene;
                         playScene.OnEnter(selected);
-                    }
-                    else
-                    {
-                        charSelectScene.Render(terminal);
                     }
                 }
                 else if (currentState == AppSceneState.Play)
@@ -138,13 +134,12 @@ internal static class Program
                     if (playScene.ReturnToTitle)
                     {
                         currentState = AppSceneState.Title;
-                        titleScene.OnEnter();
-                    }
-                    else
-                    {
-                        playScene.Render(terminal);
+                        activeScene = titleScene;
+                        activeScene.OnEnter();
                     }
                 }
+
+                activeScene.Render(terminal);
 
                 if (juice.IsFlashing)
                 {
