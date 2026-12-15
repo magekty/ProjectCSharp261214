@@ -10,11 +10,11 @@
     "BaseAgi": 2,
     "BaseInt": 4,
     "SkillName": "피의 창",
-    "SkillDesc": "혈액 2 소모 | 지능 비례 강력한 마법 피해 + 피해량 40% 체력 흡수",
+    "SkillDesc": "혈액 2 소모 | 지능 비례 강력한 마법 피해 + 피해량 35% 체력 흡수",
     "SkillStat": "Intellect",
     "BloodCost": 2,
-    "DamageMultiplier": 2.2,
-    "HealRatio": 0.4,
+    "DamageMultiplier": 1.85,
+    "HealRatio": 0.35,
     "StunsEnemy": false
   },
   {
@@ -22,17 +22,17 @@
     "Name": "노스페라투 (Nosferatu)",
     "Subtitle": "어둠 속의 그림자 정보상",
     "Description": "기괴한 외모 대신 은신과 치명적인 기습에 특화된 밤의 추적자입니다.",
-    "BaseHp": 20,
+    "BaseHp": 21,
     "BaseBlood": 5,
     "BaseStr": 2,
     "BaseAgi": 4,
     "BaseInt": 2,
     "SkillName": "그림자 기습",
-    "SkillDesc": "혈액 1 소모 | 민첩 비례 급소 치명타 피해 (방어 무시)",
+    "SkillDesc": "혈액 1 소모 | 민첩 비례 급소 치명타 피해 + 적 시야 차단",
     "SkillStat": "Agility",
     "BloodCost": 1,
-    "DamageMultiplier": 2.4,
-    "HealRatio": 0,
+    "DamageMultiplier": 1.95,
+    "HealRatio": 0.0,
     "StunsEnemy": false
   },
   {
@@ -40,7 +40,7 @@
     "Name": "벤트루 (Ventrue)",
     "Subtitle": "고귀한 지배의 귀족",
     "Description": "강인한 육체와 절대적인 정신 지배 권능으로 적의 의지를 꺾는 지배자입니다.",
-    "BaseHp": 22,
+    "BaseHp": 24,
     "BaseBlood": 5,
     "BaseStr": 4,
     "BaseAgi": 2,
@@ -49,8 +49,8 @@
     "SkillDesc": "혈액 2 소모 | 근력/위압 피해 + 적 행동 1턴 경직(스턴)",
     "SkillStat": "Strength",
     "BloodCost": 2,
-    "DamageMultiplier": 1.7,
-    "HealRatio": 0,
+    "DamageMultiplier": 1.6,
+    "HealRatio": 0.0,
     "StunsEnemy": true
   }
 ]
